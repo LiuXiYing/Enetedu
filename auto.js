@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name        2025全国高校教师网络培训中心-自动刷课
+// @name        2025全国高校教师网络培训中心-自动刷课(静音+2倍速)
 // @namespace    https://onlinenew.enetedu.com/
-// @version      2.0
-// @description  适用于网址是 https://onlinenew.enetedu.com/ 的网站自动刷课，支持自动从课程列表进入未完成课程并自动播放所有视频，程序会监测视频是否暂停，自动点击播放，当前视频播放完成则自动播放下一个视频。
+// @version      3.0
+// @description  适用于网址是 https://onlinenew.enetedu.com/ 的网站自动刷课。功能包括：进入视频页面自动静音+2倍速播放，每5秒检测所有章节视频播放状态，准确识别[100%]完成标识，全部视频播放完毕后自动返回课程列表继续处理未完成课程。
 // @author       Enter
 // @match        https://onlinenew.enetedu.com/*/MyTrainCourse/ChoiceCourse*
 // @match        https://onlinenew.enetedu.com/*/MyTrainCourse/OnlineCourse*
@@ -203,18 +203,65 @@
         }, 8000);
     }
 
+    // 静音和视频速度设置函数
+    function setupVideoSettings(video) {
+        if (video) {
+            video.muted = true; // 静音
+            video.playbackRate = 2.0; // 2倍速播放
+            console.log('视频已设置为静音+2倍速播放');
+        }
+    }
+
+    // 获取课程页面的所有章节及其完成状态
+    function getChapterStatuses() {
+        const chapters = [];
+        $(".classcenter-chapter2 ul li").each(function() {
+            const $li = $(this);
+            const text = $li.text();
+            const has100Percent = text.includes('[100%]');
+            const isActive = $li.css("background-color") === "rgb(204, 197, 197)" || $li.css("background-color") === "#ccc5c5";
+
+            chapters.push({
+                element: this,
+                text: text,
+                completed: has100Percent,
+                isActive: isActive
+            });
+        });
+        return chapters;
+    }
+
+    // 检查当前课程是否所有章节都已完成
+    function isAllChaptersCompleted() {
+        const chapters = getChapterStatuses();
+        console.log(`检测到${chapters.length}个章节，状态:`, chapters.map(c => ({
+            text: c.text,
+            completed: c.completed,
+            isActive: c.isActive
+        })));
+
+        // 如果所有章节都标记为[100%]，则认为完成
+        return chapters.length > 0 && chapters.every(chapter => chapter.completed);
+    }
+
+    // 找到第一个未完成的章节
+    function findFirstUncompletedChapter() {
+        const chapters = getChapterStatuses();
+        return chapters.find(chapter => !chapter.completed);
+    }
+
     // 当单个课程播放完全部视频后，返回课程列表继续处理下一个课程
     function returnToCourseList() {
         console.log('当前课程已完成，正在返回课程列表页面...');
 
         // 构造课程列表页面URL
         const baseUrl = window.location.origin;
-        const courseListUrl = baseUrl + window.location.pathname.substring(0, window.location.pathname.indexOf('/MyTrainCourse/ChoiceCourse')) + '/MyTrainCourse/Index?newSearchFlag=true';
+        const courseListUrl = baseUrl + '/yxnu/MyTrainCourse/Index?newSearchFlag=true';
 
         // 延迟返回，避免过快跳转
         setTimeout(() => {
             window.location.href = courseListUrl;
-        }, 5000);
+        }, 3000);
     }
 
     // 页面初始化函数
@@ -239,69 +286,103 @@
         if (pageType === 'coursePlayer') {
             console.log('进入课程播放页面，启动视频自动播放功能...');
 
-            // 检测是否所有视频都播放完毕
-            let checkAllCompletedInterval = setInterval(() => {
-                if ($(".classcenter-chapter2 ul li").length > 0) {
-                    const hasUncompleted = Array.from($(".classcenter-chapter2 ul li")).some(li => {
-                        const bgColor = $(li).css("background-color");
-                        const progressText = $(li).find("span").text();
-                        return bgColor !== "rgb(204, 197, 197)" && progressText !== "[100%]";
-                    });
-
-                    if (!hasUncompleted) {
-                        console.log('检测到所有章节已完成，准备返回课程列表...');
-                        clearInterval(checkAllCompletedInterval);
-                        returnToCourseList();
-                    }
-                }
-            }, 10000); // 每10秒检查一次完成状态
-
-            // 原有的自动弹窗和播放逻辑
-            const alertInterval = setInterval(function() {
-                if (autoClickSweetAlertConfirm() || checkIframeAlert()) {
-                    // 找到并点击了按钮，可以选择清除定时器或继续检测
-                    // clearInterval(alertInterval);
-                }
-            }, 1000); // 每秒检测一次
-
-            let pppplay = setInterval(function() {
-                // 先检测弹窗
-                autoClickSweetAlertConfirm();
-                checkIframeAlert();
-
-                if ($(".classcenter-chapter1 iframe").contents().find(".layui-layer-content iframe").length > 0) {
-                    setTimeout(function() {
-                        $(".classcenter-chapter1 iframe").contents().find(".layui-layer-content iframe").contents().find("#questionid~div button").trigger("click")
-                    }, randomNum(15, 40) * 100);
-                } else {
-                    $(".classcenter-chapter1 iframe").contents().find("video").trigger("play")
-                }
-                console.log(new Date().getTime(), $(".classcenter-chapter1 iframe").length, $(".classcenter-chapter1 iframe").contents().find(".layui-layer-content iframe").length)
-            }, 5000);
-
-            setTimeout(function() {
-                $(".classcenter-chapter1 iframe").contents().find("video").on("timeupdate", function() {
-                    if (Math.ceil(this.currentTime) >= Math.ceil(this.duration)) {
-                        let flag = false;
-                        $(".classcenter-chapter2 ul li").each(function(t) {
-                            console.log($(this).css("background-color") == "rgb(204, 197, 197)")
-                            if ($(this).css("background-color") != "rgb(204, 197, 197)") {
-                                if ($(this).find("span").text() != "[100%]") {
-                                    flag = true;
-                                    $(this).trigger("click");
-                                    return false;
-                                }
-                            }
-                        });
-                        if (!flag) {
-                            console.log('当前课程所有视频播放完成');
-                            clearInterval(pppplay);
-                            clearInterval(alertInterval);
-                            returnToCourseList();
+            // 等待页面完全加载后开始处理
+            setTimeout(() => {
+                // 对每个视频设置静音和2倍速
+                const setupVideoSettings = () => {
+                    const iframe = $(".classcenter-chapter1 iframe");
+                    if (iframe.length > 0) {
+                        const videos = iframe.contents().find("video");
+                        if (videos.length > 0) {
+                            videos.each(function() {
+                                this.muted = true; // 静音
+                                this.playbackRate = 2.0; // 2倍速播放
+                                console.log('视频已设置为静音+2倍速播放');
+                            });
                         }
                     }
-                })
-            }, 8000);
+                };
+
+                // 首次设置视频参数
+                setupVideoSettings();
+
+                // 每5秒检测所有章节是否完成
+                let statusChecker = setInterval(() => {
+                    if (isAllChaptersCompleted()) {
+                        console.log('检测到所有章节已完成[100%]，准备返回课程列表...');
+                        clearInterval(statusChecker);
+                        clearInterval(videoPlayInterval);
+                        clearInterval(alertCheckInterval);
+                        returnToCourseList();
+                    }
+                }, 5000);
+
+                // 原有的自动弹窗检测逻辑（每秒检测）
+                const alertCheckInterval = setInterval(function() {
+                    autoClickSweetAlertConfirm();
+                    checkIframeAlert();
+                }, 1000);
+
+                // 视频播放和问答处理逻辑（每5秒）
+                let videoPlayInterval = setInterval(function() {
+                    const iframe = $(".classcenter-chapter1 iframe");
+
+                    // 确保视频设置正确（静音+2倍速）
+                    if (iframe.length > 0) {
+                        const videos = iframe.contents().find("video");
+                        videos.each(function() {
+                            if (!this.muted) this.muted = true;
+                            if (this.playbackRate !== 2.0) this.playbackRate = 2.0;
+
+                            // 保持播放状态
+                            if (this.paused) {
+                                this.play();
+                            }
+                        });
+
+                        // 检测问答弹窗
+                        if (iframe.contents().find(".layui-layer-content iframe").length > 0) {
+                            setTimeout(function() {
+                                iframe.contents().find(".layui-layer-content iframe").contents().find("#questionid~div button").trigger("click");
+                                console.log('检测到问答弹窗，自动点击确定');
+                            }, randomNum(15, 40) * 100);
+                        }
+
+                        // 尝试播放视频
+                        if (videos.length > 0) {
+                            videos.trigger("play");
+                            console.log('检测到视频状态，自动播放处理中...');
+                        }
+                    }
+                }, 5000);
+
+                // 设置视频timeupdate事件监听（用于章节切换）
+                setTimeout(function() {
+                    $(".classcenter-chapter1 iframe").contents().find("video").on("timeupdate", function() {
+                        // 设置原始播放速度（如果有变化）
+                        if (this.playbackRate !== 2.0) {
+                            this.playbackRate = 2.0;
+                        }
+
+                        if (Math.ceil(this.currentTime) >= Math.ceil(this.duration)) {
+                            // 当前视频播放完成，查找下一个未完成的章节
+                            const uncompletedChapter = findFirstUncompletedChapter();
+                            if (uncompletedChapter) {
+                                console.log('当前视频播放完成，切换到下一个未完成的章节...');
+                                $(uncompletedChapter.element).trigger("click");
+
+                                // 为新加载的视频设置参数
+                                setTimeout(() => {
+                                    setupVideoSettings();
+                                }, 2000);
+                            } else {
+                                console.log('所有章节视频播放完成，准备返回课程列表');
+                            }
+                        }
+                    });
+                }, 8000);
+
+            }, 3000);
         }
     };
 })();
